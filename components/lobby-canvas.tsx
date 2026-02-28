@@ -45,14 +45,52 @@ export default function LobbyCanvas() {
         starsRef.current = stars;
     }, []);
 
+    // Auto-join if we have a saved name from a previous session
+    const autoJoinedRef = useRef(false);
+    useEffect(() => {
+        const savedName = localStorage.getItem("player_name");
+        if (savedName && !autoJoinedRef.current) {
+            autoJoinedRef.current = true;
+            setPlayerName(savedName);
+            // Auto-join immediately
+            const savedId = localStorage.getItem("player_id");
+            fetch("/api/lobby/join", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    display_name: savedName,
+                    player_id: savedId || undefined,
+                }),
+            })
+                .then((res) => res.json())
+                .then((data) => {
+                    if (data.success) {
+                        setPlayerId(data.player_id);
+                        playerPosRef.current = { x: data.position.x, y: data.position.y };
+                        setJoined(true);
+                        setShowNameInput(false);
+                        localStorage.setItem("player_id", data.player_id);
+                        localStorage.setItem("player_name", savedName);
+                    }
+                })
+                .catch(() => {
+                    // If auto-join fails, just show the name input
+                });
+        }
+    }, []);
+
     // Join lobby
     const handleJoin = useCallback(async () => {
         if (!playerName.trim()) return;
         try {
+            const savedId = localStorage.getItem("player_id");
             const res = await fetch("/api/lobby/join", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ display_name: playerName.trim() }),
+                body: JSON.stringify({
+                    display_name: playerName.trim(),
+                    player_id: savedId || undefined,
+                }),
             });
             const data = await res.json();
             if (data.success) {
@@ -60,6 +98,9 @@ export default function LobbyCanvas() {
                 playerPosRef.current = { x: data.position.x, y: data.position.y };
                 setJoined(true);
                 setShowNameInput(false);
+                // Persist to localStorage
+                localStorage.setItem("player_id", data.player_id);
+                localStorage.setItem("player_name", playerName.trim());
             }
         } catch (e) {
             console.error("Failed to join:", e);
@@ -134,9 +175,9 @@ export default function LobbyCanvas() {
                         }),
                     }).then((res) => res.json()).then((data) => {
                         if (data.success) {
-                            sessionStorage.setItem("player_id", playerId);
-                            sessionStorage.setItem("player_name", playerName);
-                            sessionStorage.setItem("game_id", data.game_id);
+                            localStorage.setItem("player_id", playerId);
+                            localStorage.setItem("player_name", playerName);
+                            localStorage.setItem("game_id", data.game_id);
                             router.push(portal.target);
                         }
                     });

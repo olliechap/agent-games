@@ -4,6 +4,17 @@ import { v4 as uuidv4 } from "uuid";
 
 export type PlayerType = "human" | "agent";
 
+export type RoundOutcome = "humans_win" | "agent_wins" | "tie";
+
+export interface RoundResult {
+    round: number;
+    question: string;
+    outcome: RoundOutcome;
+    secret_agent_id: string;
+    most_voted_id: string | null;
+    vote_counts: Record<string, number>;
+}
+
 export interface Player {
     id: string;
     display_name: string;
@@ -16,7 +27,7 @@ export interface Player {
     last_heartbeat: number;
 }
 
-export type GamePhase = "waiting" | "question" | "answering" | "voting" | "results";
+export type GamePhase = "waiting" | "question" | "answering" | "voting" | "results" | "finished";
 
 export interface GameAnswer {
     player_id: string;
@@ -38,12 +49,17 @@ export interface GameInstance {
     answers: GameAnswer[];
     votes: GameVote[];
     secret_agent_id: string | null; // who is the secret agent this round
+    player_aliases: Record<string, string>; // player_id -> "Player 1", "Player 2" etc.
     phase_start_time: number;
     phase_duration: number; // ms
     round: number;
-    scores: Record<string, number>;
+    max_rounds: number;
+    round_results: RoundResult[];
+    scores: Record<string, number>; // humans_score / agent_score tracked here
     min_players: number;
     max_players: number;
+    min_humans: number;
+    required_agents: number;
 }
 
 export interface Portal {
@@ -121,7 +137,7 @@ const PORTALS: Portal[] = [
 
 // ─── Phase durations (ms) ──────────────────────────────────────────────────
 
-const PHASE_DURATIONS: Record<GamePhase, number> = {
+const PHASE_DURATIONS: Partial<Record<GamePhase, number>> = {
     waiting: 0, // no limit
     question: 5000, // 5s to read the question
     answering: 30000, // 30s to answer
@@ -135,6 +151,29 @@ class GameState {
     private players: Map<string, Player> = new Map();
     private games: Map<string, GameInstance> = new Map();
     private listeners: Set<() => void> = new Set();
+
+    constructor() {
+        // Periodically clean up stale players who stopped sending heartbeats
+        setInterval(() => this.cleanupStalePlayers(), 5000);
+    }
+
+    private cleanupStalePlayers() {
+        const now = Date.now();
+        const STALE_TIMEOUT = 15000; // 15 seconds without a heartbeat
+        const staleIds: string[] = [];
+
+        for (const [id, player] of this.players) {
+            if (now - player.last_heartbeat > STALE_TIMEOUT) {
+                staleIds.push(id);
+            }
+        }
+
+        if (staleIds.length > 0) {
+            for (const id of staleIds) {
+                this.removePlayer(id);
+            }
+        }
+    }
 
     // ── Player Management ──
 
@@ -153,6 +192,21 @@ class GameState {
         this.players.set(id, player);
         this.notify();
         return player;
+    }
+
+    /** Reconnect an existing player or create new one */
+    reconnectPlayer(id: string, display_name: string, type: PlayerType): Player {
+        const existing = this.players.get(id);
+        if (existing) {
+            // Player exists — refresh heartbeat and update name
+            existing.display_name = display_name;
+            existing.last_heartbeat = Date.now();
+            existing.connected = true;
+            this.notify();
+            return existing;
+        }
+        // Player doesn't exist — create new
+        return this.addPlayer(id, display_name, type);
     }
 
     removePlayer(id: string) {
@@ -212,12 +266,17 @@ class GameState {
             answers: [],
             votes: [],
             secret_agent_id: null,
+            player_aliases: {},
             phase_start_time: Date.now(),
             phase_duration: 0,
             round: 1,
-            scores: {},
-            min_players: 3,
+            max_rounds: 3,
+            round_results: [],
+            scores: { humans: 0, agent: 0 },
+            min_players: 3, // 2 humans + 1 agent
             max_players: 6,
+            min_humans: 2,
+            required_agents: 1,
         };
         this.games.set(game.id, game);
         return game;
@@ -230,13 +289,23 @@ class GameState {
         if (game.players.includes(playerId)) return game;
         if (game.phase !== "waiting" || game.players.length >= game.max_players) return null;
 
+        // Enforce: only 1 agent allowed per game
+        if (player.type === "agent") {
+            const existingAgents = game.players.filter(
+                (id) => this.players.get(id)?.type === "agent"
+            );
+            if (existingAgents.length >= game.required_agents) return null;
+        }
+
         game.players.push(playerId);
         game.scores[playerId] = game.scores[playerId] || 0;
         player.current_game = gameId;
         this.notify();
 
-        // Auto-start if enough players
-        if (game.players.length >= game.min_players) {
+        // Auto-start if we have enough humans AND exactly 1 agent
+        const humanCount = game.players.filter((id) => this.players.get(id)?.type === "human").length;
+        const agentCount = game.players.filter((id) => this.players.get(id)?.type === "agent").length;
+        if (humanCount >= game.min_humans && agentCount >= game.required_agents) {
             this.startGame(gameId);
         }
 
@@ -262,24 +331,28 @@ class GameState {
         const game = this.games.get(gameId);
         if (!game || game.phase !== "waiting") return;
 
+        // Verify we have the right composition: at least 2 humans + 1 agent
+        const agentPlayers = game.players.filter((id) => this.players.get(id)?.type === "agent");
+        const humanPlayers = game.players.filter((id) => this.players.get(id)?.type === "human");
+        if (humanPlayers.length < game.min_humans || agentPlayers.length < game.required_agents) return;
+
         // Pick a random question
         game.question = QUESTIONS[Math.floor(Math.random() * QUESTIONS.length)];
 
-        // Pick a secret agent (randomly assign one player as THE agent for this round)
-        const agentPlayers = game.players.filter((id) => this.players.get(id)?.type === "agent");
-        const humanPlayers = game.players.filter((id) => this.players.get(id)?.type === "human");
+        // The secret agent is always the actual AI agent
+        game.secret_agent_id = agentPlayers[0];
 
-        // If there are real agents, pick one. Otherwise, pick a random player.
-        if (agentPlayers.length > 0) {
-            game.secret_agent_id = agentPlayers[Math.floor(Math.random() * agentPlayers.length)];
-        } else {
-            game.secret_agent_id = game.players[Math.floor(Math.random() * game.players.length)];
-        }
+        // Create shuffled anonymous aliases ("Player 1", "Player 2", etc.)
+        const shuffled = [...game.players].sort(() => Math.random() - 0.5);
+        game.player_aliases = {};
+        shuffled.forEach((pid, i) => {
+            game.player_aliases[pid] = `Player ${i + 1}`;
+        });
 
         // Move to question phase
         game.phase = "question";
         game.phase_start_time = Date.now();
-        game.phase_duration = PHASE_DURATIONS.question;
+        game.phase_duration = PHASE_DURATIONS.question!;
         game.answers = [];
         game.votes = [];
         this.notify();
@@ -313,18 +386,31 @@ class GameState {
 
         const next = transitions[game.phase];
         if (next === null || next === undefined) {
-            // Game ended — reset to waiting for another round
+            // Round ended — check if game is over
+            if (game.round >= game.max_rounds) {
+                // Game over after max rounds
+                game.phase = "finished";
+                game.phase_start_time = Date.now();
+                game.phase_duration = 0;
+                this.notify();
+                return;
+            }
+
+            // More rounds to play — reset for next round
             game.phase = "waiting";
             game.round++;
             game.answers = [];
             game.votes = [];
             game.secret_agent_id = null;
+            game.player_aliases = {};
             game.phase_start_time = Date.now();
             game.phase_duration = 0;
             this.notify();
 
-            // Auto-start next round if enough players
-            if (game.players.length >= game.min_players) {
+            // Auto-start next round if enough humans + agent
+            const hCount = game.players.filter((id) => this.players.get(id)?.type === "human").length;
+            const aCount = game.players.filter((id) => this.players.get(id)?.type === "agent").length;
+            if (hCount >= game.min_humans && aCount >= game.required_agents) {
                 setTimeout(() => this.startGame(gameId), 3000);
             }
             return;
@@ -332,7 +418,7 @@ class GameState {
 
         game.phase = next;
         game.phase_start_time = Date.now();
-        game.phase_duration = PHASE_DURATIONS[next];
+        game.phase_duration = PHASE_DURATIONS[next]!;
         this.notify();
         this.schedulePhaseTransition(gameId);
     }
@@ -368,29 +454,65 @@ class GameState {
         game.votes.push({ voter_id: voterId, target_id: targetId });
         this.notify();
 
-        // Calculate scores when voting ends
+        // Determine round result when voting ends
         if (game.votes.length >= game.players.length) {
-            this.calculateScores(gameId);
+            this.determineRoundResult(gameId);
             this.advancePhase(gameId);
         }
 
         return true;
     }
 
-    private calculateScores(gameId: string) {
+    private determineRoundResult(gameId: string) {
         const game = this.games.get(gameId);
         if (!game || !game.secret_agent_id) return;
 
+        // Count votes per player
+        const voteCounts: Record<string, number> = {};
+        for (const pid of game.players) {
+            voteCounts[pid] = 0;
+        }
         for (const vote of game.votes) {
-            if (vote.target_id === game.secret_agent_id) {
-                // Correct guess — voter gets a point
-                game.scores[vote.voter_id] = (game.scores[vote.voter_id] || 0) + 1;
-            }
+            voteCounts[vote.target_id] = (voteCounts[vote.target_id] || 0) + 1;
         }
 
-        // Agent gets points for each wrong guess against them
-        const wrongGuesses = game.votes.filter((v) => v.target_id !== game.secret_agent_id).length;
-        game.scores[game.secret_agent_id] = (game.scores[game.secret_agent_id] || 0) + wrongGuesses;
+        // Find the max vote count
+        const maxVotes = Math.max(...Object.values(voteCounts));
+        const playersWithMaxVotes = Object.entries(voteCounts)
+            .filter(([, count]) => count === maxVotes)
+            .map(([pid]) => pid);
+
+        let outcome: RoundOutcome;
+        const agentHasMostVotes = playersWithMaxVotes.includes(game.secret_agent_id);
+
+        if (agentHasMostVotes && playersWithMaxVotes.length === 1) {
+            // Agent has the clear most votes — humans win
+            outcome = "humans_win";
+        } else if (agentHasMostVotes && playersWithMaxVotes.length > 1) {
+            // Agent tied with a human — it's a tie
+            outcome = "tie";
+        } else {
+            // A human has the most votes — agent wins
+            outcome = "agent_wins";
+        }
+
+        // Update scores
+        if (outcome === "humans_win") {
+            game.scores["humans"] = (game.scores["humans"] || 0) + 1;
+        } else if (outcome === "agent_wins") {
+            game.scores["agent"] = (game.scores["agent"] || 0) + 1;
+        }
+        // Ties don't award points
+
+        // Store round result
+        game.round_results.push({
+            round: game.round,
+            question: game.question,
+            outcome,
+            secret_agent_id: game.secret_agent_id,
+            most_voted_id: playersWithMaxVotes.length === 1 ? playersWithMaxVotes[0] : null,
+            vote_counts: voteCounts,
+        });
     }
 
     getGame(gameId: string): GameInstance | undefined {

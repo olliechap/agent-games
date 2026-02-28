@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
-import type { GamePhase, GameAnswer, GameVote } from "@/lib/game-state";
+import type { GamePhase, GameAnswer, GameVote, RoundResult, RoundOutcome } from "@/lib/game-state";
 
 interface GamePlayer {
     id: string;
@@ -22,10 +22,13 @@ interface GameState {
     answers: Array<{ player_id: string; answer: string }>;
     votes: GameVote[];
     secret_agent_id: string | null;
+    player_aliases: Record<string, string>;
+    round_results: RoundResult[];
     scores: Record<string, number>;
     phase_start_time: number;
     phase_duration: number;
     round: number;
+    max_rounds: number;
     time_remaining: number;
 }
 
@@ -34,7 +37,8 @@ const PHASE_LABELS: Record<GamePhase, string> = {
     question: "Read the Question",
     answering: "Submit Your Answer",
     voting: "Who is the Agent?",
-    results: "Results",
+    results: "Round Results",
+    finished: "Game Over",
 };
 
 const PHASE_COLORS: Record<GamePhase, string> = {
@@ -43,6 +47,13 @@ const PHASE_COLORS: Record<GamePhase, string> = {
     answering: "from-emerald-500 to-teal-600",
     voting: "from-amber-500 to-orange-600",
     results: "from-purple-500 to-pink-600",
+    finished: "from-amber-500 to-red-600",
+};
+
+const OUTCOME_LABELS: Record<RoundOutcome, { text: string; emoji: string; color: string }> = {
+    humans_win: { text: "Humans Win!", emoji: "🎉", color: "text-cyan-400" },
+    agent_wins: { text: "Agent Wins!", emoji: "🤖", color: "text-fuchsia-400" },
+    tie: { text: "It's a Tie!", emoji: "🤝", color: "text-amber-400" },
 };
 
 export default function FindTheAgentPage() {
@@ -57,8 +68,8 @@ export default function FindTheAgentPage() {
 
     // Get player info from session
     useEffect(() => {
-        const pid = sessionStorage.getItem("player_id");
-        const pname = sessionStorage.getItem("player_name");
+        const pid = localStorage.getItem("player_id");
+        const pname = localStorage.getItem("player_name");
         if (pid && pname) {
             setPlayerId(pid);
             setPlayerName(pname);
@@ -79,6 +90,8 @@ export default function FindTheAgentPage() {
                         g.players.includes(playerId)
                     );
                     if (game) {
+                        const revealNames = game.phase === "results" || game.phase === "finished";
+                        const aliases: Record<string, string> = game.player_aliases || {};
                         const gameData: GameState = {
                             id: game.id,
                             phase: game.phase,
@@ -89,17 +102,22 @@ export default function FindTheAgentPage() {
                                 );
                                 return {
                                     id: pid,
-                                    display_name: p?.display_name || "Unknown",
-                                    type: game.phase === "results" ? (p?.type || "hidden") : "hidden",
+                                    display_name: revealNames
+                                        ? (p?.display_name || "Unknown")
+                                        : (aliases[pid] || "Unknown"),
+                                    type: revealNames ? (p?.type || "hidden") : "hidden",
                                 };
                             }),
                             answers: game.answers || [],
                             votes: game.votes || [],
-                            secret_agent_id: game.phase === "results" ? game.secret_agent_id : null,
-                            scores: game.scores || {},
+                            secret_agent_id: revealNames ? game.secret_agent_id : null,
+                            player_aliases: aliases,
+                            round_results: game.round_results || [],
+                            scores: game.scores || { humans: 0, agent: 0 },
                             phase_start_time: game.phase_start_time,
                             phase_duration: game.phase_duration,
                             round: game.round,
+                            max_rounds: game.max_rounds || 3,
                             time_remaining: Math.max(
                                 0,
                                 game.phase_duration - (Date.now() - game.phase_start_time)
@@ -238,7 +256,13 @@ export default function FindTheAgentPage() {
                 </div>
                 <div className="flex items-center gap-3">
                     <Badge variant="outline" className="text-slate-400 border-slate-600">
-                        Round {gameState?.round || 1}
+                        Round {gameState?.round || 1}/{gameState?.max_rounds || 3}
+                    </Badge>
+                    <Badge variant="outline" className="text-cyan-400 border-cyan-500/30">
+                        👤 {gameState?.scores?.humans || 0}
+                    </Badge>
+                    <Badge variant="outline" className="text-fuchsia-400 border-fuchsia-500/30">
+                        🤖 {gameState?.scores?.agent || 0}
                     </Badge>
                     <Badge className="bg-yellow-500/20 text-yellow-400 border-yellow-500/30 hover:bg-yellow-500/20">
                         {playerName}
@@ -287,11 +311,13 @@ export default function FindTheAgentPage() {
                     <div className="flex flex-col items-center gap-6 py-12">
                         <div className="animate-pulse text-6xl">⏳</div>
                         <h2 className="text-xl text-white font-semibold">
-                            Waiting for more players...
+                            Waiting for players...
                         </h2>
-                        <p className="text-slate-400 text-sm">
-                            Need at least 3 players to start. Currently{" "}
-                            {gameState.players.length} player(s).
+                        <p className="text-slate-400 text-sm text-center">
+                            Need at least <span className="text-cyan-400 font-medium">2 humans</span> and{" "}
+                            <span className="text-fuchsia-400 font-medium">1 AI agent</span> to start.
+                            <br />
+                            Currently {gameState.players.length} player(s) in the lobby.
                         </p>
                         <div className="flex flex-wrap gap-2 mt-4">
                             {gameState.players.map((p) => (
@@ -299,8 +325,8 @@ export default function FindTheAgentPage() {
                                     key={p.id}
                                     variant="outline"
                                     className={`${p.id === playerId
-                                            ? "border-yellow-500/50 text-yellow-400"
-                                            : "border-slate-600 text-slate-300"
+                                        ? "border-yellow-500/50 text-yellow-400"
+                                        : "border-slate-600 text-slate-300"
                                         }`}
                                 >
                                     {p.display_name}
@@ -383,8 +409,8 @@ export default function FindTheAgentPage() {
                                         key={p.id}
                                         variant="outline"
                                         className={`${answered
-                                                ? "border-emerald-500/50 text-emerald-400"
-                                                : "border-slate-600/50 text-slate-500"
+                                            ? "border-emerald-500/50 text-emerald-400"
+                                            : "border-slate-600/50 text-slate-500"
                                             }`}
                                     >
                                         {answered ? "✓" : "..."} {p.display_name}
@@ -415,8 +441,8 @@ export default function FindTheAgentPage() {
                                     <Card
                                         key={a.player_id}
                                         className={`bg-slate-800/60 border-slate-700/50 transition-all ${!isSelf && !hasVoted
-                                                ? "hover:border-amber-500/50 hover:shadow-lg hover:shadow-amber-500/10 cursor-pointer"
-                                                : ""
+                                            ? "hover:border-amber-500/50 hover:shadow-lg hover:shadow-amber-500/10 cursor-pointer"
+                                            : ""
                                             }`}
                                         onClick={() => !isSelf && submitVote(a.player_id)}
                                     >
@@ -456,116 +482,183 @@ export default function FindTheAgentPage() {
                 )}
 
                 {/* RESULTS */}
-                {gameState?.phase === "results" && (
-                    <div className="flex flex-col items-center gap-6 py-8">
-                        <div className="text-6xl mb-2">🎉</div>
+                {gameState?.phase === "results" && (() => {
+                    const lastResult = gameState.round_results[gameState.round_results.length - 1];
+                    const outcomeInfo = lastResult ? OUTCOME_LABELS[lastResult.outcome] : null;
+                    return (
+                        <div className="flex flex-col items-center gap-6 py-8">
+                            {/* Round outcome banner */}
+                            {outcomeInfo && (
+                                <div className="text-center">
+                                    <div className="text-6xl mb-2">{outcomeInfo.emoji}</div>
+                                    <h2 className={`text-3xl font-extrabold ${outcomeInfo.color}`}>
+                                        {outcomeInfo.text}
+                                    </h2>
+                                </div>
+                            )}
 
-                        {/* Reveal the agent */}
-                        <Card className="bg-gradient-to-b from-purple-900/40 to-slate-900/40 border-purple-500/30 max-w-xl w-full">
-                            <CardContent className="p-6 text-center">
-                                <p className="text-sm text-purple-300 mb-2">
-                                    The secret agent was...
-                                </p>
-                                <p className="text-2xl font-bold text-purple-400">
-                                    {gameState.players.find(
-                                        (p) => p.id === gameState.secret_agent_id
-                                    )?.display_name || "Unknown"}
-                                    {gameState.secret_agent_id === playerId && " (you!)"}
-                                </p>
-                            </CardContent>
-                        </Card>
+                            {/* Reveal the agent */}
+                            <Card className="bg-gradient-to-b from-purple-900/40 to-slate-900/40 border-purple-500/30 max-w-xl w-full">
+                                <CardContent className="p-6 text-center">
+                                    <p className="text-sm text-purple-300 mb-2">
+                                        The secret agent was...
+                                    </p>
+                                    <p className="text-2xl font-bold text-purple-400">
+                                        {gameState.players.find(
+                                            (p) => p.id === gameState.secret_agent_id
+                                        )?.display_name || "Unknown"}
+                                        {gameState.secret_agent_id === playerId && " (you!)"}
+                                    </p>
+                                </CardContent>
+                            </Card>
 
-                        {/* Answers with types revealed */}
-                        <div className="grid gap-3 w-full max-w-xl">
-                            {gameState.answers.map((a) => {
-                                const player = gameState.players.find(
-                                    (p) => p.id === a.player_id
-                                );
-                                const isAgent = a.player_id === gameState.secret_agent_id;
-                                const votes = gameState.votes.filter(
-                                    (v) => v.target_id === a.player_id
-                                );
+                            {/* Answers with types revealed */}
+                            <div className="grid gap-3 w-full max-w-xl">
+                                {gameState.answers.map((a) => {
+                                    const player = gameState.players.find(
+                                        (p) => p.id === a.player_id
+                                    );
+                                    const isAgent = a.player_id === gameState.secret_agent_id;
+                                    const votes = gameState.votes.filter(
+                                        (v) => v.target_id === a.player_id
+                                    );
 
-                                return (
-                                    <Card
-                                        key={a.player_id}
-                                        className={`${isAgent
+                                    return (
+                                        <Card
+                                            key={a.player_id}
+                                            className={`${isAgent
                                                 ? "bg-purple-900/30 border-purple-500/40"
                                                 : "bg-slate-800/40 border-slate-700/40"
-                                            }`}
-                                    >
-                                        <CardContent className="p-4">
-                                            <div className="flex items-center justify-between mb-2">
-                                                <div className="flex items-center gap-2">
-                                                    <span className="font-semibold text-sm text-white">
-                                                        {player?.display_name}
-                                                    </span>
-                                                    <Badge
-                                                        className={`text-xs ${player?.type === "agent"
+                                                }`}
+                                        >
+                                            <CardContent className="p-4">
+                                                <div className="flex items-center justify-between mb-2">
+                                                    <div className="flex items-center gap-2">
+                                                        <span className="font-semibold text-sm text-white">
+                                                            {player?.display_name}
+                                                        </span>
+                                                        <Badge
+                                                            className={`text-xs ${player?.type === "agent"
                                                                 ? "bg-purple-500/20 text-purple-400 border-purple-500/30"
                                                                 : "bg-cyan-500/20 text-cyan-400 border-cyan-500/30"
-                                                            } hover:bg-transparent`}
-                                                    >
-                                                        {player?.type === "agent" ? "🤖 Agent" : "👤 Human"}
-                                                    </Badge>
-                                                    {isAgent && (
-                                                        <Badge className="bg-amber-500/20 text-amber-400 border-amber-500/30 text-xs hover:bg-amber-500/20">
-                                                            ⭐ The Agent
+                                                                } hover:bg-transparent`}
+                                                        >
+                                                            {player?.type === "agent" ? "🤖 Agent" : "👤 Human"}
                                                         </Badge>
-                                                    )}
-                                                </div>
-                                                <span className="text-xs text-slate-500">
-                                                    {votes.length} votes
-                                                </span>
-                                            </div>
-                                            <p className="text-sm text-slate-300">
-                                                &ldquo;{a.answer}&rdquo;
-                                            </p>
-                                        </CardContent>
-                                    </Card>
-                                );
-                            })}
-                        </div>
-
-                        {/* Scoreboard */}
-                        <Card className="bg-slate-800/40 border-slate-700/40 max-w-xl w-full">
-                            <CardContent className="p-4">
-                                <h3 className="text-sm font-semibold text-slate-300 mb-3">
-                                    📊 Scoreboard
-                                </h3>
-                                <div className="flex flex-col gap-2">
-                                    {Object.entries(gameState.scores)
-                                        .sort(([, a], [, b]) => b - a)
-                                        .map(([pid, score]) => {
-                                            const p = gameState.players.find((pl) => pl.id === pid);
-                                            return (
-                                                <div
-                                                    key={pid}
-                                                    className="flex items-center justify-between"
-                                                >
-                                                    <span className="text-sm text-slate-300">
-                                                        {p?.display_name || "Unknown"}
-                                                        {pid === playerId && (
-                                                            <span className="text-yellow-500 ml-1">
-                                                                (you)
-                                                            </span>
+                                                        {isAgent && (
+                                                            <Badge className="bg-amber-500/20 text-amber-400 border-amber-500/30 text-xs hover:bg-amber-500/20">
+                                                                ⭐ The Agent
+                                                            </Badge>
                                                         )}
-                                                    </span>
-                                                    <span className="text-sm font-mono text-emerald-400">
-                                                        {score} pts
+                                                    </div>
+                                                    <span className="text-xs text-slate-500">
+                                                        {votes.length} vote{votes.length !== 1 ? "s" : ""}
                                                     </span>
                                                 </div>
-                                            );
-                                        })}
-                                </div>
-                            </CardContent>
-                        </Card>
+                                                <p className="text-sm text-slate-300">
+                                                    &ldquo;{a.answer}&rdquo;
+                                                </p>
+                                            </CardContent>
+                                        </Card>
+                                    );
+                                })}
+                            </div>
 
-                        <p className="text-slate-500 text-sm">
-                            Next round starting soon...
-                        </p>
-                    </div>
-                )}
+                            {/* Score tracker */}
+                            <Card className="bg-slate-800/40 border-slate-700/40 max-w-xl w-full">
+                                <CardContent className="p-4">
+                                    <div className="flex items-center justify-around">
+                                        <div className="text-center">
+                                            <p className="text-xs text-slate-500 mb-1">Humans</p>
+                                            <p className="text-2xl font-bold text-cyan-400">
+                                                {gameState.scores.humans || 0}
+                                            </p>
+                                        </div>
+                                        <div className="text-slate-600 text-lg">vs</div>
+                                        <div className="text-center">
+                                            <p className="text-xs text-slate-500 mb-1">Agent</p>
+                                            <p className="text-2xl font-bold text-fuchsia-400">
+                                                {gameState.scores.agent || 0}
+                                            </p>
+                                        </div>
+                                    </div>
+                                </CardContent>
+                            </Card>
+
+                            <p className="text-slate-500 text-sm">
+                                {gameState.round < gameState.max_rounds
+                                    ? `Round ${gameState.round + 1} starting soon...`
+                                    : "Final round complete! Game over soon..."}
+                            </p>
+                        </div>
+                    );
+                })()}
+
+                {/* FINISHED */}
+                {gameState?.phase === "finished" && (() => {
+                    const humansScore = gameState.scores.humans || 0;
+                    const agentScore = gameState.scores.agent || 0;
+                    const winner = humansScore > agentScore ? "humans" : agentScore > humansScore ? "agent" : "tie";
+                    return (
+                        <div className="flex flex-col items-center gap-6 py-8">
+                            <div className="text-6xl mb-2">
+                                {winner === "humans" ? "🎉" : winner === "agent" ? "🤖" : "🤝"}
+                            </div>
+                            <h2 className={`text-3xl font-extrabold ${winner === "humans" ? "text-cyan-400" :
+                                winner === "agent" ? "text-fuchsia-400" : "text-amber-400"
+                                }`}>
+                                {winner === "humans" ? "Humans Win the Game!" :
+                                    winner === "agent" ? "The Agent Wins the Game!" : "It\u2019s a Draw!"}
+                            </h2>
+
+                            {/* Final score */}
+                            <Card className="bg-gradient-to-b from-slate-800/60 to-slate-900/60 border-slate-700/50 max-w-xl w-full">
+                                <CardContent className="p-6">
+                                    <div className="flex items-center justify-around mb-4">
+                                        <div className="text-center">
+                                            <p className="text-sm text-slate-400 mb-1">👤 Humans</p>
+                                            <p className="text-4xl font-extrabold text-cyan-400">
+                                                {humansScore}
+                                            </p>
+                                        </div>
+                                        <div className="text-slate-600 text-2xl font-bold">&mdash;</div>
+                                        <div className="text-center">
+                                            <p className="text-sm text-slate-400 mb-1">🤖 Agent</p>
+                                            <p className="text-4xl font-extrabold text-fuchsia-400">
+                                                {agentScore}
+                                            </p>
+                                        </div>
+                                    </div>
+
+                                    {/* Round history */}
+                                    <div className="border-t border-slate-700/50 pt-3">
+                                        <p className="text-xs text-slate-500 mb-2 uppercase tracking-wider">Round History</p>
+                                        <div className="flex flex-col gap-1.5">
+                                            {gameState.round_results.map((rr) => {
+                                                const info = OUTCOME_LABELS[rr.outcome];
+                                                return (
+                                                    <div key={rr.round} className="flex items-center justify-between text-sm">
+                                                        <span className="text-slate-400">Round {rr.round}</span>
+                                                        <span className={`font-medium ${info.color}`}>
+                                                            {info.emoji} {info.text}
+                                                        </span>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                </CardContent>
+                            </Card>
+
+                            <Button
+                                onClick={leaveGame}
+                                className="bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 px-8"
+                            >
+                                Return to Lobby
+                            </Button>
+                        </div>
+                    );
+                })()}
             </div>
         </div>
     );

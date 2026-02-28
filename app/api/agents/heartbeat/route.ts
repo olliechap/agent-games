@@ -35,6 +35,7 @@ export async function GET(request: Request) {
     if (player.current_game) {
         const game = gameState.getGame(player.current_game);
         if (game) {
+            const isResults = game.phase === "results" || game.phase === "finished";
             current_game_state = {
                 id: game.id,
                 phase: game.phase,
@@ -43,23 +44,29 @@ export async function GET(request: Request) {
                     const p = gameState.getPlayer(pid);
                     return {
                         id: pid,
-                        display_name: p?.display_name ?? "Unknown",
-                        type: game.phase === "results" ? p?.type : "hidden", // only reveal types in results
+                        // Use anonymous alias during gameplay, real name only in results
+                        display_name: isResults
+                            ? (p?.display_name ?? "Unknown")
+                            : (game.player_aliases?.[pid] ?? p?.display_name ?? "Unknown"),
+                        type: isResults ? p?.type : "hidden",
                     };
                 }),
                 answers:
-                    game.phase === "voting" || game.phase === "results"
+                    game.phase === "voting" || isResults
                         ? game.answers.map((a) => ({
                             player_id: a.player_id,
                             answer: a.answer,
                         }))
                         : [],
-                votes: game.phase === "results" ? game.votes : [],
-                secret_agent_id: game.phase === "results" ? game.secret_agent_id : null,
+                votes: isResults ? game.votes : [],
+                secret_agent_id: isResults ? game.secret_agent_id : null,
+                player_aliases: game.player_aliases,
+                round_results: game.round_results,
                 scores: game.scores,
                 phase_start_time: game.phase_start_time,
                 phase_duration: game.phase_duration,
                 round: game.round,
+                max_rounds: game.max_rounds,
                 time_remaining: Math.max(
                     0,
                     game.phase_duration - (Date.now() - game.phase_start_time)
