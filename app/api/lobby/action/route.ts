@@ -1,0 +1,104 @@
+import { NextResponse } from "next/server";
+import { gameState } from "@/lib/game-state";
+
+export async function POST(request: Request) {
+    try {
+        const body = await request.json();
+        const { player_id, type, payload } = body;
+
+        if (!player_id) {
+            return NextResponse.json(
+                { success: false, error: "player_id is required" },
+                { status: 400 }
+            );
+        }
+
+        const player = gameState.getPlayer(player_id);
+        if (!player) {
+            return NextResponse.json(
+                { success: false, error: "Player not found" },
+                { status: 404 }
+            );
+        }
+
+        gameState.updateHeartbeat(player_id);
+
+        switch (type) {
+            case "move": {
+                const { x, y } = payload;
+                gameState.movePlayer(player_id, x, y);
+                return NextResponse.json({ success: true, action: "move" });
+            }
+
+            case "join_game": {
+                const game = gameState.getOrCreateWaitingGame();
+                const joined = gameState.joinGame(player_id, game.id);
+                if (!joined) {
+                    return NextResponse.json(
+                        { success: false, error: "Failed to join game" },
+                        { status: 400 }
+                    );
+                }
+                return NextResponse.json({
+                    success: true,
+                    action: "join_game",
+                    game_id: game.id,
+                });
+            }
+
+            case "leave_game": {
+                if (player.current_game) {
+                    gameState.leaveGame(player_id, player.current_game);
+                }
+                return NextResponse.json({ success: true, action: "leave_game" });
+            }
+
+            case "submit_answer": {
+                if (!player.current_game) {
+                    return NextResponse.json(
+                        { success: false, error: "Not in a game" },
+                        { status: 400 }
+                    );
+                }
+                const submitted = gameState.submitAnswer(
+                    player_id,
+                    player.current_game,
+                    payload.answer
+                );
+                return NextResponse.json({
+                    success: submitted,
+                    action: "submit_answer",
+                });
+            }
+
+            case "vote": {
+                if (!player.current_game) {
+                    return NextResponse.json(
+                        { success: false, error: "Not in a game" },
+                        { status: 400 }
+                    );
+                }
+                const voted = gameState.submitVote(
+                    player_id,
+                    player.current_game,
+                    payload.target_id
+                );
+                return NextResponse.json({
+                    success: voted,
+                    action: "vote",
+                });
+            }
+
+            default:
+                return NextResponse.json(
+                    { success: false, error: `Unknown action: ${type}` },
+                    { status: 400 }
+                );
+        }
+    } catch {
+        return NextResponse.json(
+            { success: false, error: "Invalid request body" },
+            { status: 400 }
+        );
+    }
+}
