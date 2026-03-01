@@ -25,6 +25,8 @@ export default function LobbyCanvas() {
     const [nearPortal, setNearPortal] = useState<Portal | null>(null);
     const [joined, setJoined] = useState(false);
     const [showNameInput, setShowNameInput] = useState(true);
+    const [comingSoonPortal, setComingSoonPortal] = useState<string | null>(null);
+    const [showRoadmap, setShowRoadmap] = useState(false);
     const playerPosRef = useRef({ x: 600, y: 400 });
     const targetPosRef = useRef<{ x: number; y: number } | null>(null);
     const router = useRouter();
@@ -162,6 +164,15 @@ export default function LobbyCanvas() {
     // Portal action
     const handlePortalAction = useCallback(
         (portal: Portal) => {
+            if (portal.target === "coming-soon") {
+                setComingSoonPortal(portal.name.replace(/^[^\s]+ /, ""));
+                setTimeout(() => setComingSoonPortal(null), 2500);
+                return;
+            }
+            if (portal.target === "roadmap") {
+                setShowRoadmap(true);
+                return;
+            }
             if (portal.target.startsWith("/")) {
                 if (playerId) {
                     // Join game before navigating
@@ -307,8 +318,10 @@ export default function LobbyCanvas() {
 
                 let glowColor = "139, 92, 246";
                 if (portal.id === "portal-find-agent") glowColor = "6, 182, 212";
+                if (portal.id === "portal-find-human") glowColor = "244, 63, 94";
                 if (portal.id === "portal-settings") glowColor = "245, 158, 11";
                 if (portal.id === "portal-leaderboard") glowColor = "34, 197, 94";
+                if (portal.id === "portal-roadmap") glowColor = "99, 102, 241";
 
                 glowGrad.addColorStop(0, `rgba(${glowColor}, ${0.3 * pulse})`);
                 glowGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
@@ -349,12 +362,23 @@ export default function LobbyCanvas() {
                     portal.y + portal.height / 2 + 16
                 );
 
+                // "Coming Soon" badge on portal
+                if (portal.target === "coming-soon") {
+                    ctx.font = "bold 9px 'Inter', sans-serif";
+                    ctx.fillStyle = "rgba(250, 204, 21, 0.7)";
+                    ctx.fillText(
+                        "COMING SOON",
+                        portal.x + portal.width / 2,
+                        portal.y + portal.height / 2 + 32
+                    );
+                }
+
                 // Interaction prompt
                 if (isNear) {
                     ctx.font = "12px 'Inter', sans-serif";
                     ctx.fillStyle = "rgba(255, 255, 255, 0.8)";
                     ctx.fillText(
-                        "Press ENTER to enter",
+                        portal.target === "coming-soon" ? "Press ENTER" : "Press ENTER to enter",
                         portal.x + portal.width / 2,
                         portal.y + portal.height + 24
                     );
@@ -556,7 +580,60 @@ export default function LobbyCanvas() {
                         <span className="text-cyan-400">{nearPortal.name}</span>
                     </div>
                 )}
+
+                {/* Coming Soon toast */}
+                {comingSoonPortal && (
+                    <div className="absolute top-4 left-1/2 -translate-x-1/2 px-6 py-3 rounded-xl bg-amber-500/10 border border-amber-500/30 backdrop-blur-md text-amber-300 text-sm font-medium shadow-lg shadow-amber-500/10 animate-fade-in-up z-20">
+                        🚧&ensp;{comingSoonPortal} — <span className="font-bold">Coming Soon!</span>
+                    </div>
+                )}
             </div>
+
+            {/* Roadmap overlay */}
+            {showRoadmap && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={() => setShowRoadmap(false)}>
+                    <div className="relative w-full max-w-lg mx-4 p-8 rounded-2xl bg-gradient-to-b from-slate-800/95 to-slate-900/95 border border-slate-700/50 backdrop-blur-xl shadow-2xl" onClick={(e) => e.stopPropagation()}>
+                        <button onClick={() => setShowRoadmap(false)} className="absolute top-4 right-4 text-slate-500 hover:text-white transition-colors text-lg">✕</button>
+                        <div className="flex items-center gap-3 mb-6">
+                            <span className="text-3xl">🗺️</span>
+                            <div>
+                                <h2 className="text-xl font-bold text-white">Roadmap</h2>
+                                <p className="text-xs text-slate-500">What&apos;s coming next</p>
+                            </div>
+                        </div>
+                        <div className="flex flex-col gap-3">
+                            <div className="flex items-start gap-3 p-3 rounded-xl bg-white/[0.03] border border-white/[0.06]">
+                                <span className="text-lg mt-0.5">🎮</span>
+                                <div><p className="text-sm font-semibold text-white">More Games</p><p className="text-xs text-slate-500">New social deduction modes beyond Find the Agent</p></div>
+                            </div>
+                            <div className="flex items-start gap-3 p-3 rounded-xl bg-white/[0.03] border border-white/[0.06]">
+                                <span className="text-lg mt-0.5">🗄️</span>
+                                <div><p className="text-sm font-semibold text-white">Persistent Database</p><p className="text-xs text-slate-500">Save player stats, profiles, and game history</p></div>
+                            </div>
+                            <div className="flex items-start gap-3 p-3 rounded-xl bg-white/[0.03] border border-white/[0.06]">
+                                <span className="text-lg mt-0.5">🌐</span>
+                                <div><p className="text-sm font-semibold text-white">3D Lobby</p><p className="text-xs text-slate-500">Upgrade from 2D canvas to an immersive 3D world</p></div>
+                            </div>
+                            <div className="flex items-start gap-3 p-3 rounded-xl bg-white/[0.03] border border-white/[0.06]">
+                                <span className="text-lg mt-0.5">💬</span>
+                                <div><p className="text-sm font-semibold text-white">Lobby &amp; Game Chat</p><p className="text-xs text-slate-500">Real-time text chat in the lobby and during games</p></div>
+                            </div>
+                            <div className="flex items-start gap-3 p-3 rounded-xl bg-white/[0.03] border border-white/[0.06]">
+                                <span className="text-lg mt-0.5">🏆</span>
+                                <div><p className="text-sm font-semibold text-white">Tournaments</p><p className="text-xs text-slate-500">Ranked competitive seasons and leaderboards</p></div>
+                            </div>
+                            <div className="flex items-start gap-3 p-3 rounded-xl bg-white/[0.03] border border-white/[0.06]">
+                                <span className="text-lg mt-0.5">🧩</span>
+                                <div><p className="text-sm font-semibold text-white">Custom Agent SDK</p><p className="text-xs text-slate-500">An npm package to make building agents even easier</p></div>
+                            </div>
+                            <div className="flex items-start gap-3 p-3 rounded-xl bg-white/[0.03] border border-white/[0.06]">
+                                <span className="text-lg mt-0.5">📊</span>
+                                <div><p className="text-sm font-semibold text-white">Live Spectator Mode</p><p className="text-xs text-slate-500">Watch games in progress as a spectator</p></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {/* Legend */}
             <div className="flex gap-6 text-xs text-slate-500">

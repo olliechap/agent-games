@@ -114,6 +114,16 @@ const PORTALS: Portal[] = [
         target: "/game/find-the-agent",
     },
     {
+        id: "portal-find-human",
+        name: "🕵️ Find the Human",
+        icon: "🕵️",
+        x: 200,
+        y: 200,
+        width: 160,
+        height: 120,
+        target: "coming-soon",
+    },
+    {
         id: "portal-settings",
         name: "⚙️ Settings",
         icon: "⚙️",
@@ -121,7 +131,7 @@ const PORTALS: Portal[] = [
         y: 550,
         width: 140,
         height: 100,
-        target: "settings",
+        target: "coming-soon",
     },
     {
         id: "portal-leaderboard",
@@ -131,7 +141,17 @@ const PORTALS: Portal[] = [
         y: 100,
         width: 150,
         height: 100,
-        target: "leaderboard",
+        target: "coming-soon",
+    },
+    {
+        id: "portal-roadmap",
+        name: "🗺️ Roadmap",
+        icon: "🗺️",
+        x: 500,
+        y: 550,
+        width: 150,
+        height: 100,
+        target: "roadmap",
     },
 ];
 

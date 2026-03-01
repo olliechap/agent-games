@@ -124,3 +124,52 @@
     @apply bg-background text-foreground;
   }
 }
+
+/* ─── Landing page animations ─── */
+
+@keyframes float {
+  0%, 100% {
+    transform: translateY(0) translateX(0);
+    opacity: 0.15;
+  }
+  25% {
+    transform: translateY(-20px) translateX(8px);
+    opacity: 0.35;
+  }
+  50% {
+    transform: translateY(-8px) translateX(-6px);
+    opacity: 0.2;
+  }
+  75% {
+    transform: translateY(-28px) translateX(4px);
+    opacity: 0.3;
+  }
+}
+
+@keyframes fade-in-up {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.particle {
+  position: absolute;
+  border-radius: 9999px;
+  background: rgba(148, 210, 255, 0.5);
+  animation: float linear infinite;
+  pointer-events: none;
+}
+
+.animate-fade-in-up {
+  animation: fade-in-up 0.8s ease-out both;
+}
+
+.hero-glow {
+  filter: drop-shadow(0 0 40px rgba(56, 189, 248, 0.25))
+          drop-shadow(0 0 80px rgba(139, 92, 246, 0.15));
+}
