@@ -24,6 +24,7 @@ export default function LobbyCanvas() {
     const [lobbyState, setLobbyState] = useState<LobbyState | null>(null);
     const [nearPortal, setNearPortal] = useState<Portal | null>(null);
     const [joined, setJoined] = useState(false);
+    const [isJoining, setIsJoining] = useState(false);
     const [showNameInput, setShowNameInput] = useState(true);
     const [comingSoonPortal, setComingSoonPortal] = useState<string | null>(null);
     const [showRoadmap, setShowRoadmap] = useState(false);
@@ -54,6 +55,7 @@ export default function LobbyCanvas() {
         if (savedName && !autoJoinedRef.current) {
             autoJoinedRef.current = true;
             setPlayerName(savedName);
+            setIsJoining(true);
             // Auto-join immediately
             const savedId = localStorage.getItem("player_id");
             fetch("/api/lobby/join", {
@@ -77,13 +79,15 @@ export default function LobbyCanvas() {
                 })
                 .catch(() => {
                     // If auto-join fails, just show the name input
-                });
+                })
+                .finally(() => setIsJoining(false));
         }
     }, []);
 
     // Join lobby
     const handleJoin = useCallback(async () => {
-        if (!playerName.trim()) return;
+        if (!playerName.trim() || isJoining) return;
+        setIsJoining(true);
         try {
             const savedId = localStorage.getItem("player_id");
             const res = await fetch("/api/lobby/join", {
@@ -106,8 +110,10 @@ export default function LobbyCanvas() {
             }
         } catch (e) {
             console.error("Failed to join:", e);
+        } finally {
+            setIsJoining(false);
         }
-    }, [playerName]);
+    }, [playerName, isJoining]);
 
     // Poll lobby state
     useEffect(() => {
@@ -542,10 +548,17 @@ export default function LobbyCanvas() {
                     />
                     <button
                         onClick={handleJoin}
-                        disabled={!playerName.trim()}
+                        disabled={!playerName.trim() || isJoining}
                         className="w-full py-3 px-6 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 disabled:from-slate-600 disabled:to-slate-700 disabled:cursor-not-allowed text-white font-semibold rounded-xl transition-all shadow-lg shadow-cyan-500/20 hover:shadow-cyan-500/40"
                     >
-                        Join Lobby
+                        {isJoining ? (
+                            <span className="flex items-center justify-center gap-2">
+                                <span className="animate-spin text-xl leading-none">⏳</span>
+                                Joining...
+                            </span>
+                        ) : (
+                            "Join Lobby"
+                        )}
                     </button>
                     <p className="text-xs text-slate-500">
                         Use WASD or arrow keys to move • Click to walk

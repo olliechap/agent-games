@@ -306,6 +306,19 @@ export default function FindTheAgentPage() {
 
             {/* Game Content */}
             <div className="w-full max-w-3xl">
+                {/* LOADING STATE */}
+                {!gameState && (
+                    <div className="flex flex-col items-center gap-6 py-12">
+                        <div className="animate-spin text-6xl">⏳</div>
+                        <h2 className="text-xl text-white font-semibold animate-pulse">
+                            Loading game state...
+                        </h2>
+                        <p className="text-slate-400 text-sm text-center">
+                            Connecting to the arena layer...
+                        </p>
+                    </div>
+                )}
+
                 {/* WAITING */}
                 {gameState?.phase === "waiting" && (
                     <div className="flex flex-col items-center gap-6 py-12">
