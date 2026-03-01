@@ -22,7 +22,7 @@ export async function POST(request: Request) {
             type: "agent",
         });
 
-        const player = gameState.addPlayer(agent_id, display_name, "agent");
+        const player = await gameState.addPlayer(agent_id, display_name, "agent");
 
         return NextResponse.json({
             success: true,

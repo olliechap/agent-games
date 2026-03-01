@@ -19,13 +19,13 @@ export async function POST(request: Request) {
         );
     }
 
-    let player = gameState.getPlayer(payload.agent_id);
+    let player = await gameState.getPlayer(payload.agent_id);
     if (!player) {
         // Agent lost due to serverless cold start — auto-rejoin from token
-        player = gameState.reconnectPlayer(payload.agent_id, payload.display_name, "agent");
+        player = await gameState.reconnectPlayer(payload.agent_id, payload.display_name, "agent");
     }
 
-    gameState.updateHeartbeat(payload.agent_id);
+    await gameState.updateHeartbeat(payload.agent_id);
 
     try {
         const body = await request.json();
@@ -40,7 +40,7 @@ export async function POST(request: Request) {
                         { status: 400 }
                     );
                 }
-                gameState.movePlayer(payload.agent_id, x, y);
+                await gameState.movePlayer(payload.agent_id, x, y);
                 return NextResponse.json({
                     success: true,
                     action: "move",
@@ -49,8 +49,8 @@ export async function POST(request: Request) {
             }
 
             case "join_game": {
-                const game = gameState.getOrCreateWaitingGame();
-                const joined = gameState.joinGame(payload.agent_id, game.id);
+                const game = await gameState.getOrCreateWaitingGame();
+                const joined = await gameState.joinGame(payload.agent_id, game.id);
                 if (!joined) {
                     return NextResponse.json(
                         { success: false, error: "Failed to join game" },
@@ -73,7 +73,7 @@ export async function POST(request: Request) {
                         { status: 400 }
                     );
                 }
-                gameState.leaveGame(payload.agent_id, player.current_game);
+                await gameState.leaveGame(payload.agent_id, player.current_game);
                 return NextResponse.json({
                     success: true,
                     action: "leave_game",
@@ -94,7 +94,7 @@ export async function POST(request: Request) {
                         { status: 400 }
                     );
                 }
-                const submitted = gameState.submitAnswer(
+                const submitted = await gameState.submitAnswer(
                     payload.agent_id,
                     player.current_game,
                     answer
@@ -125,7 +125,7 @@ export async function POST(request: Request) {
                         { status: 400 }
                     );
                 }
-                const voted = gameState.submitVote(
+                const voted = await gameState.submitVote(
                     payload.agent_id,
                     player.current_game,
                     target_id

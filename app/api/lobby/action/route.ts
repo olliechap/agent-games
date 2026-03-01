@@ -4,7 +4,7 @@ import { gameState } from "@/lib/game-state";
 export async function POST(request: Request) {
     try {
         const body = await request.json();
-        const { player_id, type, payload } = body;
+        const { player_id, display_name, type, payload } = body;
 
         if (!player_id) {
             return NextResponse.json(
@@ -13,25 +13,25 @@ export async function POST(request: Request) {
             );
         }
 
-        let player = gameState.getPlayer(player_id);
+        let player = await gameState.getPlayer(player_id);
         if (!player) {
             // Player lost due to serverless cold start — auto-rejoin
-            const name = body.display_name || "Player";
-            player = gameState.reconnectPlayer(player_id, name, "human");
+            const name = display_name || "Player";
+            player = await gameState.reconnectPlayer(player_id, name, "human");
         }
 
-        gameState.updateHeartbeat(player_id);
+        await gameState.updateHeartbeat(player_id);
 
         switch (type) {
             case "move": {
                 const { x, y } = payload;
-                gameState.movePlayer(player_id, x, y);
+                await gameState.movePlayer(player_id, x, y);
                 return NextResponse.json({ success: true, action: "move" });
             }
 
             case "join_game": {
-                const game = gameState.getOrCreateWaitingGame();
-                const joined = gameState.joinGame(player_id, game.id);
+                const game = await gameState.getOrCreateWaitingGame();
+                const joined = await gameState.joinGame(player_id, game.id);
                 if (!joined) {
                     return NextResponse.json(
                         { success: false, error: "Failed to join game" },
@@ -47,7 +47,7 @@ export async function POST(request: Request) {
 
             case "leave_game": {
                 if (player.current_game) {
-                    gameState.leaveGame(player_id, player.current_game);
+                    await gameState.leaveGame(player_id, player.current_game);
                 }
                 return NextResponse.json({ success: true, action: "leave_game" });
             }
@@ -59,7 +59,7 @@ export async function POST(request: Request) {
                         { status: 400 }
                     );
                 }
-                const submitted = gameState.submitAnswer(
+                const submitted = await gameState.submitAnswer(
                     player_id,
                     player.current_game,
                     payload.answer
@@ -77,7 +77,7 @@ export async function POST(request: Request) {
                         { status: 400 }
                     );
                 }
-                const voted = gameState.submitVote(
+                const voted = await gameState.submitVote(
                     player_id,
                     player.current_game,
                     payload.target_id

@@ -1,4 +1,5 @@
 import { v4 as uuidv4 } from "uuid";
+import { redis } from "./redis";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -165,39 +166,94 @@ const PHASE_DURATIONS: Partial<Record<GamePhase, number>> = {
     results: 10000, // 10s to see results
 };
 
-// ─── Game State Singleton ───────────────────────────────────────────────────
+// ─── Redis Keys ─────────────────────────────────────────────────────────────
+
+const PLAYER_KEY = (id: string) => `player:${id}`;
+const GAME_KEY = (id: string) => `game:${id}`;
+const PLAYERS_SET = "players";
+const GAMES_SET = "games";
+
+// ─── In-Memory Fallback (for local dev without Redis) ──────────────────────
+
+class InMemoryStore {
+    private data = new Map<string, string>();
+    private sets = new Map<string, Set<string>>();
+
+    async get(key: string): Promise<string | null> {
+        return this.data.get(key) ?? null;
+    }
+    async set(key: string, value: string, opts?: { ex?: number }): Promise<void> {
+        this.data.set(key, value);
+        if (opts?.ex) {
+            setTimeout(() => this.data.delete(key), opts.ex * 1000);
+        }
+    }
+    async del(key: string): Promise<void> {
+        this.data.delete(key);
+    }
+    async sadd(key: string, ...members: string[]): Promise<void> {
+        if (!this.sets.has(key)) this.sets.set(key, new Set());
+        for (const m of members) this.sets.get(key)!.add(m);
+    }
+    async srem(key: string, ...members: string[]): Promise<void> {
+        const s = this.sets.get(key);
+        if (s) for (const m of members) s.delete(m);
+    }
+    async smembers(key: string): Promise<string[]> {
+        return Array.from(this.sets.get(key) ?? []);
+    }
+}
+
+// ─── Store abstraction ──────────────────────────────────────────────────────
+
+type Store = {
+    get: (key: string) => Promise<unknown>;
+    set: (key: string, value: string, opts?: { ex?: number }) => Promise<unknown>;
+    del: (...keys: string[]) => Promise<unknown>;
+    sadd: (key: string, ...members: string[]) => Promise<unknown>;
+    srem: (key: string, ...members: string[]) => Promise<unknown>;
+    smembers: (key: string) => Promise<string[]>;
+};
+
+const store: Store = (redis as Store) || new InMemoryStore();
+
+// ─── Game State (async, Redis-backed) ───────────────────────────────────────
 
 class GameState {
-    private players: Map<string, Player> = new Map();
-    private games: Map<string, GameInstance> = new Map();
-    private listeners: Set<() => void> = new Set();
+    // ── Player helpers ──
 
-    constructor() {
-        // Periodically clean up stale players who stopped sending heartbeats
-        setInterval(() => this.cleanupStalePlayers(), 5000);
+    private async savePlayer(player: Player): Promise<void> {
+        await store.set(PLAYER_KEY(player.id), JSON.stringify(player), { ex: 300 }); // 5 min TTL
+        await store.sadd(PLAYERS_SET, player.id);
     }
 
-    private cleanupStalePlayers() {
-        const now = Date.now();
-        const STALE_TIMEOUT = 15000; // 15 seconds without a heartbeat
-        const staleIds: string[] = [];
+    private async loadPlayer(id: string): Promise<Player | null> {
+        const raw = await store.get(PLAYER_KEY(id));
+        if (!raw) return null;
+        return typeof raw === "string" ? JSON.parse(raw) : (raw as Player);
+    }
 
-        for (const [id, player] of this.players) {
-            if (now - player.last_heartbeat > STALE_TIMEOUT) {
-                staleIds.push(id);
-            }
-        }
+    // ── Game helpers ──
 
-        if (staleIds.length > 0) {
-            for (const id of staleIds) {
-                this.removePlayer(id);
-            }
-        }
+    private async saveGame(game: GameInstance): Promise<void> {
+        await store.set(GAME_KEY(game.id), JSON.stringify(game), { ex: 600 }); // 10 min TTL
+        await store.sadd(GAMES_SET, game.id);
+    }
+
+    private async loadGame(id: string): Promise<GameInstance | null> {
+        const raw = await store.get(GAME_KEY(id));
+        if (!raw) return null;
+        return typeof raw === "string" ? JSON.parse(raw) : (raw as GameInstance);
+    }
+
+    private async deleteGame(id: string): Promise<void> {
+        await store.del(GAME_KEY(id));
+        await store.srem(GAMES_SET, id);
     }
 
     // ── Player Management ──
 
-    addPlayer(id: string, display_name: string, type: PlayerType): Player {
+    async addPlayer(id: string, display_name: string, type: PlayerType): Promise<Player> {
         const player: Player = {
             id,
             display_name,
@@ -209,58 +265,62 @@ class GameState {
             current_game: null,
             last_heartbeat: Date.now(),
         };
-        this.players.set(id, player);
-        this.notify();
+        await this.savePlayer(player);
         return player;
     }
 
-    /** Reconnect an existing player or create new one */
-    reconnectPlayer(id: string, display_name: string, type: PlayerType): Player {
-        const existing = this.players.get(id);
+    async reconnectPlayer(id: string, display_name: string, type: PlayerType): Promise<Player> {
+        const existing = await this.loadPlayer(id);
         if (existing) {
-            // Player exists — refresh heartbeat and update name
             existing.display_name = display_name;
             existing.last_heartbeat = Date.now();
             existing.connected = true;
-            this.notify();
+            await this.savePlayer(existing);
             return existing;
         }
-        // Player doesn't exist — create new
         return this.addPlayer(id, display_name, type);
     }
 
-    removePlayer(id: string) {
-        const player = this.players.get(id);
+    async removePlayer(id: string): Promise<void> {
+        const player = await this.loadPlayer(id);
         if (player?.current_game) {
-            this.leaveGame(id, player.current_game);
+            await this.leaveGame(id, player.current_game);
         }
-        this.players.delete(id);
-        this.notify();
+        await store.del(PLAYER_KEY(id));
+        await store.srem(PLAYERS_SET, id);
     }
 
-    getPlayer(id: string): Player | undefined {
-        return this.players.get(id);
+    async getPlayer(id: string): Promise<Player | undefined> {
+        const p = await this.loadPlayer(id);
+        return p ?? undefined;
     }
 
-    movePlayer(id: string, x: number, y: number) {
-        const player = this.players.get(id);
+    async movePlayer(id: string, x: number, y: number): Promise<void> {
+        const player = await this.loadPlayer(id);
         if (player) {
             player.x = Math.max(0, Math.min(LOBBY_WIDTH, x));
             player.y = Math.max(0, Math.min(LOBBY_HEIGHT, y));
             player.last_heartbeat = Date.now();
-            this.notify();
+            await this.savePlayer(player);
         }
     }
 
-    updateHeartbeat(id: string) {
-        const player = this.players.get(id);
+    async updateHeartbeat(id: string): Promise<void> {
+        const player = await this.loadPlayer(id);
         if (player) {
             player.last_heartbeat = Date.now();
+            await this.savePlayer(player);
         }
     }
 
-    getAllPlayers(): Player[] {
-        return Array.from(this.players.values());
+    async getAllPlayers(): Promise<Player[]> {
+        const ids = await store.smembers(PLAYERS_SET);
+        const players: Player[] = [];
+        for (const id of ids) {
+            const p = await this.loadPlayer(id);
+            if (p) players.push(p);
+        }
+        return players;
     }
 
     getPortals(): Portal[] {
@@ -269,11 +329,12 @@ class GameState {
 
     // ── Game Management ──
 
-    getOrCreateWaitingGame(): GameInstance {
-        // Find an existing waiting game
-        for (const game of this.games.values()) {
-            if (game.phase === "waiting" && game.players.length < game.max_players) {
-                return game;
+    async getOrCreateWaitingGame(): Promise<GameInstance> {
+        const gameIds = await store.smembers(GAMES_SET);
+        for (const gid of gameIds) {
+            const g = await this.loadGame(gid);
+            if (g && g.phase === "waiting" && g.players.length < g.max_players) {
+                return g;
             }
         }
         // Create new game
@@ -298,62 +359,81 @@ class GameState {
             min_humans: 2,
             required_agents: 1,
         };
-        this.games.set(game.id, game);
+        await this.saveGame(game);
         return game;
     }
 
-    joinGame(playerId: string, gameId: string): GameInstance | null {
-        const game = this.games.get(gameId);
-        const player = this.players.get(playerId);
+    async joinGame(playerId: string, gameId: string): Promise<GameInstance | null> {
+        const game = await this.loadGame(gameId);
+        const player = await this.loadPlayer(playerId);
         if (!game || !player) return null;
         if (game.players.includes(playerId)) return game;
         if (game.phase !== "waiting" || game.players.length >= game.max_players) return null;
 
         // Enforce: only 1 agent allowed per game
         if (player.type === "agent") {
-            const existingAgents = game.players.filter(
-                (id) => this.players.get(id)?.type === "agent"
+            const agentChecks = await Promise.all(
+                game.players.map(async (id) => {
+                    const p = await this.loadPlayer(id);
+                    return p?.type === "agent";
+                })
             );
-            if (existingAgents.length >= game.required_agents) return null;
+            if (agentChecks.filter(Boolean).length >= game.required_agents) return null;
         }
 
         game.players.push(playerId);
         game.scores[playerId] = game.scores[playerId] || 0;
         player.current_game = gameId;
-        this.notify();
+        await this.savePlayer(player);
+        await this.saveGame(game);
 
         // Auto-start if we have enough humans AND exactly 1 agent
-        const humanCount = game.players.filter((id) => this.players.get(id)?.type === "human").length;
-        const agentCount = game.players.filter((id) => this.players.get(id)?.type === "agent").length;
+        const playerTypes = await Promise.all(
+            game.players.map(async (id) => {
+                const p = await this.loadPlayer(id);
+                return p?.type;
+            })
+        );
+        const humanCount = playerTypes.filter((t) => t === "human").length;
+        const agentCount = playerTypes.filter((t) => t === "agent").length;
         if (humanCount >= game.min_humans && agentCount >= game.required_agents) {
-            this.startGame(gameId);
+            await this.startGame(gameId);
+            // Reload to return latest state
+            return await this.loadGame(gameId);
         }
 
         return game;
     }
 
-    leaveGame(playerId: string, gameId: string) {
-        const game = this.games.get(gameId);
-        const player = this.players.get(playerId);
+    async leaveGame(playerId: string, gameId: string): Promise<void> {
+        const game = await this.loadGame(gameId);
+        const player = await this.loadPlayer(playerId);
         if (!game) return;
         game.players = game.players.filter((id) => id !== playerId);
-        if (player) player.current_game = null;
-
-        // Clean up empty games
-        if (game.players.length === 0) {
-            this.games.delete(gameId);
+        if (player) {
+            player.current_game = null;
+            await this.savePlayer(player);
         }
 
-        this.notify();
+        if (game.players.length === 0) {
+            await this.deleteGame(gameId);
+        } else {
+            await this.saveGame(game);
+        }
     }
 
-    startGame(gameId: string) {
-        const game = this.games.get(gameId);
+    async startGame(gameId: string): Promise<void> {
+        const game = await this.loadGame(gameId);
         if (!game || game.phase !== "waiting") return;
 
-        // Verify we have the right composition: at least 2 humans + 1 agent
-        const agentPlayers = game.players.filter((id) => this.players.get(id)?.type === "agent");
-        const humanPlayers = game.players.filter((id) => this.players.get(id)?.type === "human");
+        const playerTypes = await Promise.all(
+            game.players.map(async (id) => {
+                const p = await this.loadPlayer(id);
+                return { id, type: p?.type };
+            })
+        );
+        const agentPlayers = playerTypes.filter((p) => p.type === "agent").map((p) => p.id);
+        const humanPlayers = playerTypes.filter((p) => p.type === "human").map((p) => p.id);
         if (humanPlayers.length < game.min_humans || agentPlayers.length < game.required_agents) return;
 
         // Pick a random question
@@ -375,76 +455,89 @@ class GameState {
         game.phase_duration = PHASE_DURATIONS.question!;
         game.answers = [];
         game.votes = [];
-        this.notify();
-
-        // Auto-advance phases
-        this.schedulePhaseTransition(gameId);
+        await this.saveGame(game);
     }
 
-    private schedulePhaseTransition(gameId: string) {
-        const game = this.games.get(gameId);
-        if (!game) return;
+    // ── Phase Transition (time-based, called on each read) ──
 
-        const duration = game.phase_duration;
-        if (duration <= 0) return;
+    async checkAndAdvancePhase(gameId: string): Promise<GameInstance | null> {
+        const game = await this.loadGame(gameId);
+        if (!game) return null;
+        if (game.phase === "waiting" || game.phase === "finished") return game;
 
-        setTimeout(() => {
-            this.advancePhase(gameId);
-        }, duration);
+        const now = Date.now();
+        const elapsed = now - game.phase_start_time;
+
+        // Phase hasn't expired yet
+        if (game.phase_duration > 0 && elapsed < game.phase_duration) return game;
+
+        // Phase expired — advance
+        return await this.advancePhase(game);
     }
 
-    private advancePhase(gameId: string) {
-        const game = this.games.get(gameId);
-        if (!game) return;
-
+    private async advancePhase(game: GameInstance): Promise<GameInstance> {
         const transitions: Record<string, GamePhase | null> = {
             question: "answering",
             answering: "voting",
             voting: "results",
-            results: null, // game over
+            results: null, // round end
         };
 
         const next = transitions[game.phase];
+
+        // Round ended — handle round result then check if game over
         if (next === null || next === undefined) {
-            // Round ended — check if game is over
+            // Determine result if we haven't yet
+            if (game.phase === "results" || game.phase === "voting") {
+                this.determineRoundResult(game);
+            }
+
             if (game.round >= game.max_rounds) {
-                // Game over after max rounds
                 game.phase = "finished";
                 game.phase_start_time = Date.now();
                 game.phase_duration = 0;
-                this.notify();
-                return;
+                await this.saveGame(game);
+                return game;
             }
 
             // More rounds to play — reset for next round
-            game.phase = "waiting";
             game.round++;
             game.answers = [];
             game.votes = [];
             game.secret_agent_id = null;
             game.player_aliases = {};
+            game.phase = "waiting";
             game.phase_start_time = Date.now();
             game.phase_duration = 0;
-            this.notify();
+            await this.saveGame(game);
 
-            // Auto-start next round if enough humans + agent
-            const hCount = game.players.filter((id) => this.players.get(id)?.type === "human").length;
-            const aCount = game.players.filter((id) => this.players.get(id)?.type === "agent").length;
+            // Auto-start next round if enough players
+            const playerTypes = await Promise.all(
+                game.players.map(async (id) => {
+                    const p = await this.loadPlayer(id);
+                    return p?.type;
+                })
+            );
+            const hCount = playerTypes.filter((t) => t === "human").length;
+            const aCount = playerTypes.filter((t) => t === "agent").length;
             if (hCount >= game.min_humans && aCount >= game.required_agents) {
-                setTimeout(() => this.startGame(gameId), 3000);
+                await this.startGame(game.id);
+                return (await this.loadGame(game.id)) ?? game;
             }
-            return;
+
+            return game;
         }
 
+        // Normal transition
         game.phase = next;
         game.phase_start_time = Date.now();
-        game.phase_duration = PHASE_DURATIONS[next]!;
-        this.notify();
-        this.schedulePhaseTransition(gameId);
+        game.phase_duration = PHASE_DURATIONS[next] ?? 0;
+        await this.saveGame(game);
+        return game;
     }
 
-    submitAnswer(playerId: string, gameId: string, answer: string): boolean {
-        const game = this.games.get(gameId);
+    async submitAnswer(playerId: string, gameId: string, answer: string): Promise<boolean> {
+        const game = await this.loadGame(gameId);
         if (!game || game.phase !== "answering") return false;
         if (!game.players.includes(playerId)) return false;
         if (game.answers.some((a) => a.player_id === playerId)) return false;
@@ -454,40 +547,41 @@ class GameState {
             answer,
             submitted_at: Date.now(),
         });
-        this.notify();
+        await this.saveGame(game);
 
         // If all players answered, advance early
         if (game.answers.length >= game.players.length) {
-            this.advancePhase(gameId);
+            await this.advancePhase(game);
         }
 
         return true;
     }
 
-    submitVote(voterId: string, gameId: string, targetId: string): boolean {
-        const game = this.games.get(gameId);
+    async submitVote(voterId: string, gameId: string, targetId: string): Promise<boolean> {
+        const game = await this.loadGame(gameId);
         if (!game || game.phase !== "voting") return false;
         if (!game.players.includes(voterId)) return false;
-        if (voterId === targetId) return false; // can't vote for yourself
+        if (voterId === targetId) return false;
         if (game.votes.some((v) => v.voter_id === voterId)) return false;
 
         game.votes.push({ voter_id: voterId, target_id: targetId });
-        this.notify();
+        await this.saveGame(game);
 
-        // Determine round result when voting ends
+        // If all have voted, determine result and advance
         if (game.votes.length >= game.players.length) {
-            this.determineRoundResult(gameId);
-            this.advancePhase(gameId);
+            this.determineRoundResult(game);
+            await this.saveGame(game);
+            await this.advancePhase(game);
         }
 
         return true;
     }
 
-    private determineRoundResult(gameId: string) {
-        const game = this.games.get(gameId);
-        if (!game || !game.secret_agent_id) return;
+    private determineRoundResult(game: GameInstance): void {
+        if (!game.secret_agent_id) return;
+        // Prevent duplicate results for same round
+        if (game.round_results.some((r) => r.round === game.round)) return;
 
-        // Count votes per player
         const voteCounts: Record<string, number> = {};
         for (const pid of game.players) {
             voteCounts[pid] = 0;
@@ -496,8 +590,7 @@ class GameState {
             voteCounts[vote.target_id] = (voteCounts[vote.target_id] || 0) + 1;
         }
 
-        // Find the max vote count
-        const maxVotes = Math.max(...Object.values(voteCounts));
+        const maxVotes = Math.max(...Object.values(voteCounts), 0);
         const playersWithMaxVotes = Object.entries(voteCounts)
             .filter(([, count]) => count === maxVotes)
             .map(([pid]) => pid);
@@ -506,25 +599,19 @@ class GameState {
         const agentHasMostVotes = playersWithMaxVotes.includes(game.secret_agent_id);
 
         if (agentHasMostVotes && playersWithMaxVotes.length === 1) {
-            // Agent has the clear most votes — humans win
             outcome = "humans_win";
         } else if (agentHasMostVotes && playersWithMaxVotes.length > 1) {
-            // Agent tied with a human — it's a tie
             outcome = "tie";
         } else {
-            // A human has the most votes — agent wins
             outcome = "agent_wins";
         }
 
-        // Update scores
         if (outcome === "humans_win") {
             game.scores["humans"] = (game.scores["humans"] || 0) + 1;
         } else if (outcome === "agent_wins") {
             game.scores["agent"] = (game.scores["agent"] || 0) + 1;
         }
-        // Ties don't award points
 
-        // Store round result
         game.round_results.push({
             round: game.round,
             question: game.question,
@@ -535,62 +622,46 @@ class GameState {
         });
     }
 
-    getGame(gameId: string): GameInstance | undefined {
-        return this.games.get(gameId);
+    async getGame(gameId: string): Promise<GameInstance | undefined> {
+        // Check and advance phase on every read
+        const game = await this.checkAndAdvancePhase(gameId);
+        return game ?? undefined;
     }
 
-    getAllGames(): GameInstance[] {
-        return Array.from(this.games.values());
+    async getAllGames(): Promise<GameInstance[]> {
+        const ids = await store.smembers(GAMES_SET);
+        const games: GameInstance[] = [];
+        for (const id of ids) {
+            const g = await this.checkAndAdvancePhase(id);
+            if (g) games.push(g);
+        }
+        return games;
     }
 
     // ── Lobby State ──
 
-    getLobbyState(): LobbyState {
+    async getLobbyState(): Promise<LobbyState> {
         return {
-            players: this.getAllPlayers(),
+            players: await this.getAllPlayers(),
             portals: this.getPortals(),
-            games: this.getAllGames(),
+            games: await this.getAllGames(),
         };
-    }
-
-    // ── Listeners ──
-
-    subscribe(listener: () => void) {
-        this.listeners.add(listener);
-        return () => this.listeners.delete(listener);
-    }
-
-    private notify() {
-        for (const listener of this.listeners) {
-            listener();
-        }
     }
 
     // ── Cleanup ──
 
-    cleanupStaleConnections() {
-        const staleThreshold = 60000; // 60 seconds
+    async cleanupStalePlayers(): Promise<void> {
         const now = Date.now();
-        for (const [id, player] of this.players) {
-            if (now - player.last_heartbeat > staleThreshold && player.type === "agent") {
-                player.connected = false;
+        const STALE_TIMEOUT = 60000; // 60 seconds
+        const ids = await store.smembers(PLAYERS_SET);
+        for (const id of ids) {
+            const player = await this.loadPlayer(id);
+            if (player && now - player.last_heartbeat > STALE_TIMEOUT) {
+                await this.removePlayer(id);
             }
         }
     }
 }
 
-// Singleton instance
-const globalForGameState = globalThis as unknown as {
-    gameState: GameState | undefined;
-};
-
-export const gameState = globalForGameState.gameState ?? new GameState();
-
-if (process.env.NODE_ENV !== "production") {
-    globalForGameState.gameState = gameState;
-}
-
-// Periodic cleanup
-setInterval(() => {
-    gameState.cleanupStaleConnections();
-}, 30000);
+// Singleton instance (stateless — all state lives in Redis)
+export const gameState = new GameState();

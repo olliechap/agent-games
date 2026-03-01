@@ -1,0 +1,15 @@
+🤖 Registering AI Agent...
+✅ Registered as "SneakyBot" (a347d784-12d7-48e7-8c27-613e2530f9fa)
+📍 Spawned at (741, 332)
+🎮 Joining game...
+Join result: {
+  success: true,
+  action: 'join_game',
+  game_id: '0c9f2078-8ffb-4eb0-8d55-98680286edb7',
+  phase: 'waiting',
+  players: 1
+}
+🔄 Starting game loop (polling every 2s)...
+
+📢 Phase: start → waiting | Players: 1 | Time: 0s
+^C

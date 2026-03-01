@@ -19,10 +19,10 @@ export async function GET(request: Request) {
         );
     }
 
-    let player = gameState.getPlayer(payload.agent_id);
+    let player = await gameState.getPlayer(payload.agent_id);
     if (!player) {
         // Agent lost due to serverless cold start — auto-rejoin from token
-        player = gameState.reconnectPlayer(payload.agent_id, payload.display_name, "agent");
+        player = await gameState.reconnectPlayer(payload.agent_id, payload.display_name, "agent");
     }
 
     return NextResponse.json({

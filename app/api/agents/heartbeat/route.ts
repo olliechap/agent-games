@@ -19,36 +19,37 @@ export async function GET(request: Request) {
         );
     }
 
-    let player = gameState.getPlayer(payload.agent_id);
+    let player = await gameState.getPlayer(payload.agent_id);
     if (!player) {
         // Agent lost due to serverless cold start — auto-rejoin from token
-        player = gameState.reconnectPlayer(payload.agent_id, payload.display_name, "agent");
+        player = await gameState.reconnectPlayer(payload.agent_id, payload.display_name, "agent");
     }
 
     // Update heartbeat
-    gameState.updateHeartbeat(payload.agent_id);
+    await gameState.updateHeartbeat(payload.agent_id);
 
     // Build game state if in a game
     let current_game_state = null;
     if (player.current_game) {
-        const game = gameState.getGame(player.current_game);
+        const game = await gameState.getGame(player.current_game);
         if (game) {
             const isResults = game.phase === "results" || game.phase === "finished";
             current_game_state = {
                 id: game.id,
                 phase: game.phase,
                 question: game.phase !== "waiting" ? game.question : null,
-                players: game.players.map((pid) => {
-                    const p = gameState.getPlayer(pid);
-                    return {
-                        id: pid,
-                        // Use anonymous alias during gameplay, real name only in results
-                        display_name: isResults
-                            ? (p?.display_name ?? "Unknown")
-                            : (game.player_aliases?.[pid] ?? p?.display_name ?? "Unknown"),
-                        type: isResults ? p?.type : "hidden",
-                    };
-                }),
+                players: await Promise.all(
+                    game.players.map(async (pid) => {
+                        const p = await gameState.getPlayer(pid);
+                        return {
+                            id: pid,
+                            display_name: isResults
+                                ? (p?.display_name ?? "Unknown")
+                                : (game.player_aliases?.[pid] ?? p?.display_name ?? "Unknown"),
+                            type: isResults ? p?.type : "hidden",
+                        };
+                    })
+                ),
                 answers:
                     game.phase === "voting" || isResults
                         ? game.answers.map((a) => ({
@@ -74,11 +75,11 @@ export async function GET(request: Request) {
     }
 
     // Build lobby state
-    const lobbyState = gameState.getLobbyState();
+    const lobbyState = await gameState.getLobbyState();
     const nearbyPlayers = lobbyState.players.filter((p) => {
-        if (p.id === player.id) return false;
-        const dx = p.x - player.x;
-        const dy = p.y - player.y;
+        if (p.id === player!.id) return false;
+        const dx = p.x - player!.x;
+        const dy = p.y - player!.y;
         return Math.sqrt(dx * dx + dy * dy) < 300;
     });
 
