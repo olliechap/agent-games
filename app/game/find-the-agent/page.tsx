@@ -196,6 +196,24 @@ export default function FindTheAgentPage() {
         return () => clearInterval(interval);
     }, [gameState, leaveGame, clockOffset]);
 
+    // Heartbeat
+    useEffect(() => {
+        if (!playerId) return;
+        const interval = setInterval(() => {
+            fetch("/api/lobby/action", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    player_id: playerId,
+                    type: "heartbeat",
+                    payload: {},
+                }),
+            }).catch(() => { });
+        }, 15000); // ping every 15s to avoid being marked as stale
+
+        return () => clearInterval(interval);
+    }, [playerId]);
+
     const submitAnswer = useCallback(async () => {
         if (!playerId || !answer.trim()) return;
         try {

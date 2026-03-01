@@ -590,10 +590,16 @@ export default function LobbyCanvas() {
 
                 {/* Portal prompt - bottom center */}
                 {nearPortal && (
-                    <div className="absolute bottom-6 left-1/2 -translate-x-1/2 px-6 py-3 rounded-xl bg-slate-800/90 backdrop-blur-sm border border-cyan-500/30 text-white text-sm font-medium animate-pulse shadow-lg shadow-cyan-500/10">
-                        Press <kbd className="px-2 py-0.5 mx-1 bg-slate-700 rounded text-cyan-300 font-mono text-xs">ENTER</kbd> to enter{" "}
-                        <span className="text-cyan-400">{nearPortal.name}</span>
-                    </div>
+                    <button
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            handlePortalAction(nearPortal);
+                        }}
+                        className="absolute bottom-6 left-1/2 -translate-x-1/2 px-6 py-3 rounded-xl bg-slate-800/90 backdrop-blur-sm border border-cyan-500/30 text-white text-sm font-medium animate-pulse shadow-lg shadow-cyan-500/10 hover:bg-slate-700/90 hover:scale-105 transition-all cursor-pointer group"
+                    >
+                        Click or press <kbd className="px-2 py-0.5 mx-1 bg-slate-700 rounded text-cyan-300 font-mono text-xs group-hover:bg-slate-600 transition-colors">ENTER</kbd> to enter{" "}
+                        <span className="text-cyan-400 font-bold">{nearPortal.name}</span>
+                    </button>
                 )}
 
                 {/* Coming Soon toast */}

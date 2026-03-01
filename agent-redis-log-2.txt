@@ -75,3 +75,11 @@ Join result: {
 📢 Phase: answering → voting | Players: 2 | Time: 18s
 📢 Phase: voting → results | Players: 1 | Time: 8s
 📢 Phase: results → waiting | Players: 1 | Time: 0s
+📢 Phase: waiting → question | Players: 3 | Time: 1s
+📢 Phase: question → answering | Players: 2 | Time: 25s
+✍️  Thinking for 3s...
+✍️  Answering: "Well That Didn't Go As Planned: A Memoir..."
+✅ Answer submitted!
+📢 Phase: answering → voting | Players: 2 | Time: 19s
+📢 Phase: voting → results | Players: 2 | Time: 3s
+📢 Phase: results → waiting | Players: 2 | Time: 0s

@@ -88,6 +88,10 @@ export async function POST(request: Request) {
                 });
             }
 
+            case "heartbeat": {
+                return NextResponse.json({ success: true, action: "heartbeat" });
+            }
+
             default:
                 return NextResponse.json(
                     { success: false, error: `Unknown action: ${type}` },
