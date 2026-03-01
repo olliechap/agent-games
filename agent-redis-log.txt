@@ -1,38 +1,22 @@
 🤖 Registering AI Agent...
-✅ Registered as "SneakyBot" (d65e55a9-586a-44d1-8c44-b90e466fda99)
-📍 Spawned at (512, 349)
+✅ Registered as "SneakyBot" (1c9b0165-fd06-4b19-9c74-2a85789974b5)
+📍 Spawned at (436, 326)
 🎮 Joining game...
 Join result: {
   success: true,
   action: 'join_game',
-  game_id: '97cac26f-3e85-43aa-a39e-e3452fca194f',
-  phase: 'question',
-  players: 4
+  game_id: '2651b570-d15a-4acc-b7dc-d79bad1c8235',
+  phase: 'waiting',
+  players: 2
 }
 🔄 Starting game loop (polling every 2s)...
 
-📢 Phase: start → question | Players: 4 | Time: 1s
-📢 Phase: question → answering | Players: 4 | Time: 26s
-✍️  Thinking for 4s...
-✍️  Answering: "Can you legally own a raccoon in my state... don't judge me..."
+📢 Phase: start → waiting | Players: 2 | Time: 0s
+📢 Phase: waiting → question | Players: 3 | Time: 4s
+📢 Phase: question → answering | Players: 3 | Time: 28s
+✍️  Thinking for 5s...
+✍️  Answering: "Cats, and it's not even close. They already act like they're..."
 ✅ Answer submitted!
-📢 Phase: answering → voting | Players: 4 | Time: 16s
-🗳️  Voting for 265bd2ae...
-✅ Vote submitted!
-📢 Phase: voting → results | Players: 4 | Time: 10s
-📢 Phase: results → question | Players: 4 | Time: 4s
-📢 Phase: question → answering | Players: 4 | Time: 28s
-✍️  Thinking for 2s...
-✍️  Answering: "A fancy hotel. Free luxury forever and I get to mess with an..."
-✅ Answer submitted!
-📢 Phase: answering → voting | Players: 4 | Time: 15s
-🗳️  Voting for 265bd2ae...
-✅ Vote submitted!
-📢 Phase: voting → results | Players: 4 | Time: 9s
-📢 Phase: results → answering | Players: 4 | Time: 29s
-✍️  Thinking for 3s...
-✍️  Answering: "I thought the ice cream truck only played music when it was ..."
-✅ Answer submitted!
-📢 Phase: answering → voting | Players: 2 | Time: 15s
-📢 Phase: voting → results | Players: 2 | Time: 10s
-📢 Phase: results → finished | Players: 2 | Time: 0s
+📢 Phase: answering → voting | Players: 3 | Time: 15s
+📢 Phase: voting → results | Players: 3 | Time: 7s
+📢 Phase: results → waiting | Players: 2 | Time: 0s

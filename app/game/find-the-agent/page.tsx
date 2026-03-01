@@ -150,18 +150,40 @@ export default function FindTheAgentPage() {
         return () => clearInterval(poll);
     }, [playerId]);
 
-    // Timer
+    const leaveGame = useCallback(async () => {
+        if (!playerId) return;
+        await fetch("/api/lobby/action", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                player_id: playerId,
+                type: "leave_game",
+                payload: {},
+            }),
+        });
+        router.push("/lobby");
+    }, [playerId, router]);
+
+    // Timer + auto-kick
     useEffect(() => {
         if (!gameState || gameState.phase === "waiting") return;
+
         const interval = setInterval(() => {
             const remaining = Math.max(
                 0,
                 gameState.phase_duration - (Date.now() - gameState.phase_start_time)
             );
             setTimeLeft(remaining);
+
+            // Auto-kick to lobby when finished phase ends
+            if (gameState.phase === "finished" && remaining <= 0) {
+                clearInterval(interval);
+                leaveGame();
+            }
         }, 100);
+
         return () => clearInterval(interval);
-    }, [gameState]);
+    }, [gameState, leaveGame]);
 
     const submitAnswer = useCallback(async () => {
         if (!playerId || !answer.trim()) return;
@@ -201,20 +223,6 @@ export default function FindTheAgentPage() {
         },
         [playerId, hasVoted]
     );
-
-    const leaveGame = useCallback(async () => {
-        if (!playerId) return;
-        await fetch("/api/lobby/action", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                player_id: playerId,
-                type: "leave_game",
-                payload: {},
-            }),
-        });
-        router.push("/lobby");
-    }, [playerId, router]);
 
     const timerPercent = gameState
         ? (timeLeft / gameState.phase_duration) * 100

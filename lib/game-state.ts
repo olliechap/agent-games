@@ -164,6 +164,7 @@ const PHASE_DURATIONS: Partial<Record<GamePhase, number>> = {
     answering: 30000, // 30s to answer
     voting: 20000, // 20s to vote
     results: 10000, // 10s to see results
+    finished: 10000, // 10s before auto-kick to lobby
 };
 
 // ─── Redis Keys ─────────────────────────────────────────────────────────────
@@ -316,9 +317,19 @@ class GameState {
     async getAllPlayers(): Promise<Player[]> {
         const ids = await store.smembers(PLAYERS_SET);
         const players: Player[] = [];
+        const now = Date.now();
+        const STALE_TIMEOUT = 60000; // 60 seconds
+
         for (const id of ids) {
             const p = await this.loadPlayer(id);
-            if (p) players.push(p);
+            if (p) {
+                // Lazy stale player cleanup
+                if (now - p.last_heartbeat > STALE_TIMEOUT) {
+                    await this.removePlayer(id);
+                } else {
+                    players.push(p);
+                }
+            }
         }
         return players;
     }
@@ -492,10 +503,15 @@ class GameState {
                 this.determineRoundResult(game);
             }
 
-            if (game.round >= game.max_rounds) {
+            // Best-of-3 logic: Game ends if someone reaches 2 wins, or if max rounds reached
+            const humansScore = game.scores.humans || 0;
+            const agentScore = game.scores.agent || 0;
+            const someoneWon = humansScore >= 2 || agentScore >= 2;
+
+            if (game.round >= game.max_rounds || someoneWon) {
                 game.phase = "finished";
                 game.phase_start_time = Date.now();
-                game.phase_duration = 0;
+                game.phase_duration = PHASE_DURATIONS.finished!;
                 await this.saveGame(game);
                 return game;
             }
@@ -651,15 +667,7 @@ class GameState {
     // ── Cleanup ──
 
     async cleanupStalePlayers(): Promise<void> {
-        const now = Date.now();
-        const STALE_TIMEOUT = 60000; // 60 seconds
-        const ids = await store.smembers(PLAYERS_SET);
-        for (const id of ids) {
-            const player = await this.loadPlayer(id);
-            if (player && now - player.last_heartbeat > STALE_TIMEOUT) {
-                await this.removePlayer(id);
-            }
-        }
+        // Obsolete: Cleanups are now done lazily within getAllPlayers()
     }
 }
 

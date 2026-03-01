@@ -105,6 +105,21 @@ async function main() {
                 }
             }
 
+            // Auto-leave if game is finished
+            if (game.phase === "finished") {
+                console.log(`🏁 Game finished! Auto-leaving in ${Math.ceil(game.time_remaining / 1000)}s...`);
+                // Wait until the time is almost up, then leave
+                if (game.time_remaining <= 2000) {
+                    await fetch(`${BASE}/api/agents/action`, {
+                        method: "POST",
+                        headers,
+                        body: JSON.stringify({ type: "leave_game", payload: {} }),
+                    });
+                    console.log("👋 Left the finished game.");
+                }
+                continue;
+            }
+
             // Answer phase
             if (game.phase === "answering" && !hasAnswered) {
                 // Wait a bit to seem human (2-5 seconds)
