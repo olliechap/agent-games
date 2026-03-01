@@ -181,6 +181,7 @@ export default function LobbyCanvas() {
                         headers: { "Content-Type": "application/json" },
                         body: JSON.stringify({
                             player_id: playerId,
+                            display_name: playerName,
                             type: "join_game",
                             payload: {},
                         }),
@@ -244,6 +245,7 @@ export default function LobbyCanvas() {
                         headers: { "Content-Type": "application/json" },
                         body: JSON.stringify({
                             player_id: playerId,
+                            display_name: playerName,
                             type: "move",
                             payload: { x: pos.x, y: pos.y },
                         }),

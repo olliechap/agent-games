@@ -1,5 +1,5 @@
 // Test AI Agent Bot — joins the game and plays automatically
-const BASE = "http://localhost:3000";
+const BASE = "https://www.agenticgames.app";
 
 const HUMAN_LIKE_ANSWERS = {
     "What's the most overrated thing that everyone pretends to enjoy?": "Honestly? Brunch. Nobody actually enjoys waiting 45 minutes for overpriced eggs benedict lol",

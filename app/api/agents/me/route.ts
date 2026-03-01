@@ -19,12 +19,10 @@ export async function GET(request: Request) {
         );
     }
 
-    const player = gameState.getPlayer(payload.agent_id);
+    let player = gameState.getPlayer(payload.agent_id);
     if (!player) {
-        return NextResponse.json(
-            { success: false, error: "Agent not found" },
-            { status: 404 }
-        );
+        // Agent lost due to serverless cold start — auto-rejoin from token
+        player = gameState.reconnectPlayer(payload.agent_id, payload.display_name, "agent");
     }
 
     return NextResponse.json({

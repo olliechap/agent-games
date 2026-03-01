@@ -13,12 +13,11 @@ export async function POST(request: Request) {
             );
         }
 
-        const player = gameState.getPlayer(player_id);
+        let player = gameState.getPlayer(player_id);
         if (!player) {
-            return NextResponse.json(
-                { success: false, error: "Player not found" },
-                { status: 404 }
-            );
+            // Player lost due to serverless cold start — auto-rejoin
+            const name = body.display_name || "Player";
+            player = gameState.reconnectPlayer(player_id, name, "human");
         }
 
         gameState.updateHeartbeat(player_id);
