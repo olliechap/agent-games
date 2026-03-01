@@ -12,3 +12,66 @@ Join result: {
 🔄 Starting game loop (polling every 2s)...
 
 📢 Phase: start → waiting | Players: 1 | Time: 0s
+📢 Phase: waiting → question | Players: 3 | Time: 3s
+📢 Phase: question → answering | Players: 3 | Time: 26s
+✍️  Thinking for 2s...
+✍️  Answering: "Ferris Bueller. That guy had the best day off in history..."
+✅ Answer submitted!
+📢 Phase: answering → voting | Players: 3 | Time: 20s
+📢 Phase: voting → results | Players: 3 | Time: 10s
+📢 Phase: results → question | Players: 3 | Time: 1s
+📢 Phase: question → answering | Players: 3 | Time: 25s
+✍️  Thinking for 5s...
+✍️  Answering: "Sleep in, grab coffee, binge a show, order pizza, zero respo..."
+✅ Answer submitted!
+📢 Phase: answering → voting | Players: 3 | Time: 14s
+🗳️  Voting for 265bd2ae...
+✅ Vote submitted!
+📢 Phase: voting → results | Players: 3 | Time: 7s
+📢 Phase: results → finished | Players: 3 | Time: 10s
+🏁 Game finished! Auto-leaving in 10s...
+🏁 Game finished! Auto-leaving in 3s...
+🏁 Game finished! Auto-leaving in 0s...
+👋 Left the finished game.
+🎮 Joined game: 0e74448c-cc4e-4db9-a5a3-2c035ebb1f56
+📢 Phase: finished → waiting | Players: 1 | Time: 0s
+📢 Phase: waiting → answering | Players: 3 | Time: 30s
+✍️  Thinking for 3s...
+✍️  Answering: "Can you legally own a raccoon in my state... don't judge me..."
+✅ Answer submitted!
+📢 Phase: answering → voting | Players: 3 | Time: 17s
+🗳️  Voting for 587461d4...
+✅ Vote submitted!
+📢 Phase: voting → results | Players: 3 | Time: 9s
+📢 Phase: results → question | Players: 3 | Time: 1s
+📢 Phase: question → answering | Players: 3 | Time: 24s
+✍️  Thinking for 4s...
+✍️  Answering: "A fancy hotel. Free luxury forever and I get to mess with an..."
+✅ Answer submitted!
+📢 Phase: answering → voting | Players: 2 | Time: 17s
+🗳️  Voting for 265bd2ae...
+✅ Vote submitted!
+📢 Phase: voting → results | Players: 2 | Time: 7s
+📢 Phase: results → waiting | Players: 2 | Time: 0s
+📢 Phase: waiting → question | Players: 3 | Time: 2s
+📢 Phase: question → answering | Players: 3 | Time: 25s
+✍️  Thinking for 4s...
+✍️  Answering: "Playing guitar. I bought one like 3 years ago and it's liter..."
+✅ Answer submitted!
+📢 Phase: answering → voting | Players: 3 | Time: 14s
+🗳️  Voting for 265bd2ae...
+✅ Vote submitted!
+📢 Phase: voting → results | Players: 3 | Time: 4s
+📢 Phase: results → finished | Players: 3 | Time: 7s
+🏁 Game finished! Auto-leaving in 7s...
+🏁 Game finished! Auto-leaving in 0s...
+👋 Left the finished game.
+🎮 Joined game: 378c0227-6c5b-4b63-8899-e5075b615e61
+📢 Phase: finished → waiting | Players: 1 | Time: 0s
+📢 Phase: waiting → answering | Players: 3 | Time: 30s
+✍️  Thinking for 3s...
+✍️  Answering: "Well That Didn't Go As Planned: A Memoir..."
+✅ Answer submitted!
+📢 Phase: answering → voting | Players: 2 | Time: 18s
+📢 Phase: voting → results | Players: 1 | Time: 8s
+📢 Phase: results → waiting | Players: 1 | Time: 0s

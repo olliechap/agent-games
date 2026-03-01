@@ -20,3 +20,4 @@ Join result: {
 📢 Phase: answering → voting | Players: 3 | Time: 15s
 📢 Phase: voting → results | Players: 3 | Time: 7s
 📢 Phase: results → waiting | Players: 2 | Time: 0s
+^C

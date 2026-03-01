@@ -64,6 +64,7 @@ export default function FindTheAgentPage() {
     const [hasAnswered, setHasAnswered] = useState(false);
     const [hasVoted, setHasVoted] = useState(false);
     const [timeLeft, setTimeLeft] = useState(0);
+    const [clockOffset, setClockOffset] = useState(0);
     const router = useRouter();
 
     // Get player info from session
@@ -79,12 +80,16 @@ export default function FindTheAgentPage() {
     // Poll game state
     useEffect(() => {
         if (!playerId) return;
-        const poll = setInterval(async () => {
+
+        const fetchGameState = async () => {
             try {
                 const res = await fetch("/api/lobby");
                 const data = await res.json();
                 if (data.success) {
                     const games = data.games || [];
+                    if (data.server_time) {
+                        setClockOffset(data.server_time - Date.now());
+                    }
                     // Find the game we're in
                     const game = games.find((g: { players: string[] }) =>
                         g.players.includes(playerId)
@@ -120,7 +125,7 @@ export default function FindTheAgentPage() {
                             max_rounds: game.max_rounds || 3,
                             time_remaining: Math.max(
                                 0,
-                                game.phase_duration - (Date.now() - game.phase_start_time)
+                                game.phase_duration - ((data.server_time || Date.now()) - game.phase_start_time)
                             ),
                         };
                         setGameState(gameData);
@@ -146,7 +151,12 @@ export default function FindTheAgentPage() {
             } catch (e) {
                 console.error("Poll error:", e);
             }
-        }, 800);
+        };
+
+        // Fetch immediately, then poll
+        fetchGameState();
+        const poll = setInterval(fetchGameState, 800);
+
         return () => clearInterval(poll);
     }, [playerId]);
 
@@ -169,9 +179,10 @@ export default function FindTheAgentPage() {
         if (!gameState || gameState.phase === "waiting") return;
 
         const interval = setInterval(() => {
+            const server_now = Date.now() + clockOffset;
             const remaining = Math.max(
                 0,
-                gameState.phase_duration - (Date.now() - gameState.phase_start_time)
+                gameState.phase_duration - (server_now - gameState.phase_start_time)
             );
             setTimeLeft(remaining);
 
@@ -183,7 +194,7 @@ export default function FindTheAgentPage() {
         }, 100);
 
         return () => clearInterval(interval);
-    }, [gameState, leaveGame]);
+    }, [gameState, leaveGame, clockOffset]);
 
     const submitAnswer = useCallback(async () => {
         if (!playerId || !answer.trim()) return;
